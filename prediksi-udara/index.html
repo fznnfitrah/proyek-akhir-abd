@@ -20,7 +20,8 @@
   </header>
 
   <div class="stage" id="stage">
-    <svg id="svg" viewBox="-10 -10 1000 350" role="img" aria-label="Peta Pulau Jawa dengan tiga kota"></svg>
+    <svg id="svg" viewBox="-10 -10 1000 350" role="img" aria-label="Peta wilayah administratif Pulau Jawa dengan tiga stasiun pemantauan"></svg>
+    <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
     <button class="nav" id="prev" aria-label="Daerah sebelumnya">&#8249;</button>
     <button class="nav" id="next" aria-label="Daerah berikutnya">&#8250;</button>
     <nav class="tabs" id="tabs" aria-label="Pilih daerah"></nav>
@@ -29,7 +30,7 @@
   <section class="panel" id="panel" aria-live="polite"></section>
   <section class="summary" id="summary" aria-label="Ringkasan tiga daerah"></section>
   <ul class="legend" id="legend"></ul>
-  <p class="note">Data cuaca: <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0). Garis pantai pada peta disederhanakan.</p>
+  <p class="note">Data cuaca: <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0). Batas wilayah administratif pada peta disederhanakan untuk visualisasi.</p>
 </main>
 <script src="script.js"></script>
 </body>
