@@ -24,9 +24,9 @@ OPENMETEO_KEY = os.getenv("OPENMETEO_KEY")   # kosong = pakai versi gratis (non-
 
 # ===================== PENGATURAN =====================
 MODEL_FILES = {                       # id daerah -> file model di folder server/
-    "jakarta": "models/model_pm25_jakarta.pkl",
-    "depok":   "models/model_pm25_depok.pkl",
-    "malang":  "models/model_pm25_malang.pkl",
+    "jakarta": "models/model_jakarta.pkl",
+    "depok":   "models/model_depok.pkl",
+    "malang":  "models/model_malang.pkl",
 }
 DAERAH = {                            # id daerah -> (lintang, bujur)
     "jakarta": (-6.2, 106.85),
@@ -52,17 +52,17 @@ TURUNAN_WAKTU = {"hour", "dayofweek", "month"}   # diambil dari waktu data cuaca
 KOLOM_LAG = "pm2_5_lag1"                          # PM2.5 satu jam sebelumnya: diambil dari OpenAQ
 OPENAQ_KEY = os.getenv("OPENAQ_KEY")              # kunci API OpenAQ (gratis), isi di file .env
 SENSOR_PM25 = {                                   # id SENSOR PM2.5 di OpenAQ; samakan dengan stasiun data training
-    "jakarta": 5047,
-    "depok":   5047,
-    "malang":  14739443,
+    "jakarta": None,
+    "depok":   None,
+    "malang":  None,
 }
 MAKS_UMUR_LAG_JAM = 3                             # tolak jika pembacaan terbaru sensor lebih tua dari ini
 
 # ---- SEMENTARA (untuk presentasi): isi pm2_5_lag1 dengan rata-rata tetap ----
 MODE_LAG = "rata2"        # "rata2" = nilai tetap di bawah; "openaq" = ambil dari sensor OpenAQ
-LAG_RATA2 = {             # GANTI dengan rata-rata kolom pm2_5 pada data latih tiap daerah
+LAG_RATA2 = {             # rata-rata pm2_5 pada data latih (hasil EDA); hanya dipakai model lama yang masih memakai pm2_5_lag1
     "jakarta": 68.99,
-    "depok":   31.3,
+    "depok":   31.30,
     "malang":  22.78,
 }
 # ======================================================
@@ -159,6 +159,105 @@ def prediksi(daerah: str):
         kelas = "ringan" if nilai < AMBANG["sedang"] else "sedang" if nilai < AMBANG["berat"] else "berat"
         hasil = {"nilai": nilai, "kelas": kelas, "cuaca": cuaca, "lag": lag_info}
     _cache[daerah] = (time.time(), hasil)
+    return hasil
+
+
+# ---------- Prakiraan 7 hari ----------
+CACHE_PRAKIRAAN_DETIK = 3600          # prakiraan disimpan 1 jam (perhitungannya berantai, jadi agak lama)
+_cache_fc = {}
+
+
+def kelas_dari(nilai):
+    return "ringan" if nilai < AMBANG["sedang"] else "sedang" if nilai < AMBANG["berat"] else "berat"
+
+
+@app.get("/api/prakiraan/{daerah}")
+def prakiraan(daerah: str):
+    """Prakiraan PM2.5 per jam sampai 7 hari ke depan, lalu diringkas per hari.
+    Cuaca per jam dari Open-Meteo. Jika model (lama) memakai pm2_5_lag1, prediksi dibuat berantai per jam;
+    model tanpa lag diprediksi sekaligus."""
+    if daerah not in MODELS:
+        raise HTTPException(404, "Daerah tidak dikenal")
+    hit = _cache_fc.get(daerah)
+    if hit and time.time() - hit[0] < CACHE_PRAKIRAAN_DETIK:
+        return hit[1]
+
+    model = MODELS[daerah]
+    names = getattr(model, "feature_names_in_", None)
+    kolom = list(names) if names is not None else FITUR_CADANGAN
+    var_om = [ALIAS.get(k, k) for k in kolom if k not in TURUNAN_WAKTU and k != KOLOM_LAG]
+    tampil = ["temperature_2m", "precipitation", "wind_speed_10m"]
+    lat, lon = DAERAH[daerah]
+    host = "https://customer-api.open-meteo.com" if OPENMETEO_KEY else "https://api.open-meteo.com"
+    params = {"latitude": lat, "longitude": lon, "hourly": ",".join(dict.fromkeys(var_om + tampil)),
+              "timezone": "Asia/Jakarta", "forecast_days": 7}
+    if OPENMETEO_KEY:
+        params["apikey"] = OPENMETEO_KEY
+    try:
+        r = requests.get(f"{host}/v1/forecast", params=params, timeout=20)
+        r.raise_for_status()
+        h = r.json()["hourly"]
+    except requests.RequestException as e:
+        raise HTTPException(502, f"Open-Meteo gagal: {e}")
+
+    waktu = pd.to_datetime(h["time"])
+    sekarang = pd.Timestamp.now(tz="Asia/Jakarta").tz_localize(None).floor("h")
+    idx = [i for i, t in enumerate(waktu) if t >= sekarang]
+    lag, lag_info = ambil_lag(daerah, None) if KOLOM_LAG in kolom else (None, None)
+    klasifikasi = is_classifier(model)
+
+    def buat_baris(i, lag):
+        t = waktu[i]
+        baris = {}
+        for k in kolom:
+            if k == "hour":
+                baris[k] = t.hour
+            elif k == "dayofweek":
+                baris[k] = t.dayofweek
+            elif k == "month":
+                baris[k] = t.month
+            elif k == KOLOM_LAG:
+                baris[k] = lag
+            else:
+                baris[k] = h[ALIAS.get(k, k)][i]
+        return baris
+
+    if KOLOM_LAG in kolom:                 # model lama: berantai, hasil jam ini jadi lag jam berikutnya
+        ys = []
+        for i in idx:
+            y = model.predict(pd.DataFrame([buat_baris(i, lag)], columns=kolom))[0]
+            ys.append(y)
+            if not klasifikasi:
+                lag = float(y)
+    else:                                  # model tanpa lag: semua jam diprediksi sekaligus (cepat)
+        ys = list(model.predict(pd.DataFrame([buat_baris(i, None) for i in idx], columns=kolom)))
+
+    jam = []
+    for i, y in zip(idx, ys):
+        if klasifikasi:
+            nilai, kelas = None, KELAS_MAP.get(y, str(y).lower())
+            if kelas not in ("ringan", "sedang", "berat"):
+                raise HTTPException(500, f"Label model '{y}' belum dipetakan: isi KELAS_MAP di app.py")
+        else:
+            nilai = float(y)
+            kelas = kelas_dari(nilai)
+        jam.append({"t": waktu[i].isoformat(), "nilai": nilai, "kelas": kelas,
+                    "suhu": h["temperature_2m"][i], "hujan": h["precipitation"][i], "angin": h["wind_speed_10m"][i]})
+
+    df = pd.DataFrame(jam)
+    df["tanggal"] = pd.to_datetime(df["t"]).dt.strftime("%Y-%m-%d")
+    hari = []
+    for tgl, g in df.groupby("tanggal"):
+        if klasifikasi:
+            rata, maks, kelas = None, None, g["kelas"].mode()[0]
+        else:
+            rata, maks = float(g["nilai"].mean()), float(g["nilai"].max())
+            kelas = kelas_dari(rata)
+        hari.append({"tanggal": tgl, "rata": rata, "maks": maks, "kelas": kelas,
+                     "suhu_min": float(g["suhu"].min()), "suhu_maks": float(g["suhu"].max()),
+                     "hujan": float(g["hujan"].sum()), "angin": float(g["angin"].mean())})
+    hasil = {"hari": hari, "jam": [{"t": x["t"], "nilai": x["nilai"]} for x in jam], "lag": lag_info}
+    _cache_fc[daerah] = (time.time(), hasil)
     return hasil
 
 

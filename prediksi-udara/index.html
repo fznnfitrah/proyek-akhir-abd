@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -20,8 +21,11 @@
   </header>
 
   <div class="stage" id="stage">
-    <svg id="svg" viewBox="-10 -10 1000 350" role="img" aria-label="Peta wilayah administratif Pulau Jawa dengan tiga stasiun pemantauan"></svg>
-    <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+    <div id="map" role="application" aria-label="Peta Pulau Jawa dengan tiga stasiun pemantauan"></div>
+    <canvas id="wind" aria-hidden="true"></canvas>
+    <button class="layer" id="wtoggle" aria-pressed="true">Angin</button>
+    <div class="wlegend" id="wlegend"><span>pelan</span><i></i><span>kencang (10+ m/s)</span></div>
+    
     <button class="nav" id="prev" aria-label="Daerah sebelumnya">&#8249;</button>
     <button class="nav" id="next" aria-label="Daerah berikutnya">&#8250;</button>
     <nav class="tabs" id="tabs" aria-label="Pilih daerah"></nav>
@@ -30,8 +34,9 @@
   <section class="panel" id="panel" aria-live="polite"></section>
   <section class="summary" id="summary" aria-label="Ringkasan tiga daerah"></section>
   <ul class="legend" id="legend"></ul>
-  <p class="note">Data cuaca: <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0). Batas wilayah administratif pada peta disederhanakan untuk visualisasi.</p>
+  <p class="note">Peta dasar: Esri (World Street Map, Topo, Imagery) (ganti lewat tombol lapisan di peta). Cuaca dan angin: <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0). Garis angin dipercepat agar terlihat; lingkaran berwarna di sekitar kota hanya penanda area stasiun.</p>
 </main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="script.js"></script>
 </body>
 </html>
